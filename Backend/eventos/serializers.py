@@ -1,66 +1,50 @@
+from django.db.models import Q
+from django.db import connection
 from rest_framework import serializers
-from .models import Evento, Convidado 
+
+from .models import Convidado, Evento
+
 
 class EventoSerializer(serializers.ModelSerializer):
+    hora_fim = serializers.TimeField(required=True, allow_null=False)
+    total_convidados = serializers.IntegerField(read_only=True)
+    total_presentes = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Evento
-        fields = '__all__'
+        fields = ['id', 'nome', 'local', 'data', 'hora_inicio', 'hora_fim',
+                  'palestrante', 'total_convidados', 'total_presentes']
 
-    def validate(self, data):
-        """
-        Verifica se há conflito de agendamento: o mesmo local não pode ser ocupado
-        na mesma data e horário por eventos diferentes.
-        """
-        
-        # 1. Captura os dados que serão validados, priorizando os dados do form (data)
-        # Se for PUT/PATCH, usa o dado existente (self.instance) se o campo não estiver no 'data'
-        data_evento = data.get('data', self.instance.data if self.instance else None)
-        local = data.get('local', self.instance.local if self.instance else None)
-        hora_inicio = data.get('hora_inicio', self.instance.hora_inicio if self.instance else None)
-        hora_fim = data.get('hora_fim', self.instance.hora_fim if self.instance else None)
+    def validate(self, attrs):
+        # ATOMIC_REQUESTS keeps this lock through validation and persistence.
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT pg_advisory_xact_lock(847201)')
+        def value(field):
+            return attrs.get(field, getattr(self.instance, field, None))
 
-        # 2. Verifica se as horas de início e fim são válidas
-        if hora_inicio >= hora_fim:
-            raise serializers.ValidationError(
-                {"hora_inicio": "A hora de início deve ser anterior à hora de término."}
-            )
-
-        # 3. Busca eventos existentes com a mesma data e local
+        inicio, fim = value('hora_inicio'), value('hora_fim')
+        if fim is None:
+            raise serializers.ValidationError({'hora_fim': 'Informe o horário de término deste evento.'})
+        if inicio is not None and inicio >= fim:
+            raise serializers.ValidationError({'hora_fim': 'O término deve ser depois do início, no mesmo dia.'})
         conflitos = Evento.objects.filter(
-            data=data_evento,
-            local=local
-        ).exclude(
-            # Exclui o próprio evento que está sendo editado (se self.instance for True)
-            pk=self.instance.pk if self.instance else None
-        )
+            data=value('data'), local__iexact=value('local'), hora_inicio__lt=fim,
+        ).filter(Q(hora_fim__gt=inicio) | Q(hora_fim__isnull=True))
+        if self.instance:
+            conflitos = conflitos.exclude(pk=self.instance.pk)
+        if conflitos.exists():
+            raise serializers.ValidationError({'local': 'Já existe um evento nesse local durante o período informado.'})
+        return attrs
 
-        # 4. Itera e verifica a sobreposição de tempo (Colisão)
-        for evento_existente in conflitos:
-            
-            # Condição de Conflito: O novo período se sobrepõe ao existente
-            # (Novo Início < Existente Fim) E (Novo Fim > Existente Início)
-            ha_conflito = (
-                hora_inicio < evento_existente.hora_fim and 
-                hora_fim > evento_existente.hora_inicio
-            )
-            
-            if ha_conflito:
-                # 💡 Formata as horas para a mensagem de erro (HH:MM)
-                hora_existente_inicio = evento_existente.hora_inicio.strftime('%H:%M')
-                hora_existente_fim = evento_existente.hora_fim.strftime('%H:%M')
-                
-                raise serializers.ValidationError({
-                    "local": (
-                        f"Conflito! O local '{local}' já está ocupado por "
-                        f"'{evento_existente.nome}' das {hora_existente_inicio} "
-                        f"às {hora_existente_fim}."
-                    )
-                })
-
-        # 5. Se não houver erros, retorna os dados validados
-        return data
 
 class ConvidadoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Convidado
-        fields = '__all__'
+        fields = ['id', 'nome', 'evento', 'presente', 'hora_chegada']
+        read_only_fields = ['presente', 'hora_chegada']
+
+    def validate_evento(self, value):
+        if self.instance and self.instance.evento_id != value.pk:
+            raise serializers.ValidationError('Não é possível transferir um convidado para outro evento.')
+        return value

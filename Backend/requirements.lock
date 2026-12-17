@@ -1,0 +1,16 @@
+# Python 3.13. Atualize junto com requirements.txt e execute a auditoria.
+asgiref==3.13.0
+Django==5.2.20
+django-axes==9.1.0
+django-cors-headers==4.9.0
+djangorestframework==3.18.2
+packaging==26.4
+psycopg==3.3.10
+psycopg-binary==3.3.10
+python-dotenv==1.2.4
+redis==7.4.1
+sqlparse==0.6.1
+tzdata==2026.6
+waitress==3.0.2
+whitenoise==6.12.0
+gunicorn==23.0.0; sys_platform != 'win32'
