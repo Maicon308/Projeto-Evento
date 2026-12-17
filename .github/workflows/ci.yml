@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -76,7 +76,7 @@ jobs:
       DB_HOST: 127.0.0.1
       REDIS_URL: redis://127.0.0.1:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -132,7 +132,7 @@ jobs:
       DB_PASSWORD: ci-only-database-password
       POSTGRES_ADMIN_PASSWORD: ci-only-admin-password
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and start isolated stack
         run: docker compose up -d --build --wait
       - name: Validate application through proxy
