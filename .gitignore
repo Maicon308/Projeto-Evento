@@ -9,6 +9,9 @@ node_modules/
 dist/
 *.log
 .artifacts/
+.local/
+*.sqlite3-wal
+*.sqlite3-shm
 Backend/staticfiles/
 .env.*
 !.env.example

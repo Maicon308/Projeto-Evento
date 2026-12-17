@@ -1,119 +1,128 @@
 # Flowork · Gestão de eventos
 
-Aplicação em português para organizar eventos e receber convidados. React no frontend, Django REST Framework no backend; sessões autenticadas, permissões de administração/recepção, busca, paginação, indicadores e check-in auditado.
+Sistema em português para organizar eventos, cadastrar convidados e registrar presenças. **Roda localmente no Windows sem Docker**, com inicialização semelhante ao projeto SDV.
 
-## Iniciar com Docker
+## Iniciar
 
-Instale e inicie o Docker Desktop com Docker Compose. No Windows, execute `SERVIDORES.bat` ou:
+Requisitos: **Python 3.13** e **Node.js 24 ou superior** instalados no Windows. A primeira preparação precisa de internet para baixar as dependências.
+
+Abra **`SERVIDORES.bat`** com dois cliques ou execute na pasta do projeto:
 
 ```powershell
-./scripts/Start-Docker.ps1
-docker compose exec backend python manage.py createsuperuser
+.\SERVIDORES.bat
 ```
 
-O script cria `.env` com segredos aleatórios quando o arquivo ainda não existe. Acesse **http://localhost:8080**. Não há conta ou senha padrão. O primeiro comando compila a interface, aplica as migrações e aguarda os serviços ficarem saudáveis.
+O inicializador prepara `.venv`, instala as dependências necessárias, aplica migrações, coleta os arquivos do painel e inicia os serviços em segundo plano. Depois abre **http://127.0.0.1:5187**. Ao iniciar novamente, reutiliza os processos saudáveis e as dependências já instaladas.
 
-Em Linux/macOS: copie `.env.example` para `.env`, preencha `DJANGO_SECRET_KEY`, `DB_PASSWORD` e `POSTGRES_ADMIN_PASSWORD` com valores aleatórios independentes e execute `docker compose up -d --build --wait`. Para gerar cada valor: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+| Serviço | Endereço |
+| --- | --- |
+| Site e recepção | http://127.0.0.1:5187 |
+| Agenda administrativa | http://127.0.0.1:5187/admin |
+| Contas e painel Django | http://127.0.0.1:5187/admin/ |
+| API local | http://127.0.0.1:8766/api/ |
+
+As portas são diferentes das portas do SDV (5186/8765). Os serviços escutam apenas no próprio computador. O Vite encaminha API, painel e arquivos estáticos para o backend, mantendo uma única origem no navegador.
+
+## Primeiro acesso
+
+Quando ainda não existe um administrador ativo, a preparação cria **`admin-local` com senha aleatória** e grava o acesso em:
 
 ```text
-Navegador → Caddy → React estático
-                 → Gunicorn / Django → PostgreSQL
-                                     → Redis
+.local/ACESSO-LOCAL.txt
 ```
 
-Apenas o Caddy publica portas, restritas a `127.0.0.1` por padrão. Banco e cache ficam em uma rede interna. Migrações rodam em um serviço separado antes da API. Aplicação e proxy rodam sem root, com filesystem somente leitura; o PostgreSQL e os certificados usam volumes persistentes. A API usa um usuário PostgreSQL sem privilégios de superusuário; a senha administrativa não é repassada à API. As senhas de inicialização do PostgreSQL só se aplicam na criação do volume: em instalações existentes, faça a rotação no banco antes de alterar `.env`.
+Abra esse arquivo no seu computador para consultar a senha. Não há senha fixa no código ou nos logs. Contas existentes são preservadas; o arquivo é criado apenas quando uma nova conta local é necessária. Depois de trocar sua senha no painel, use a nova senha em vez do valor antigo desse arquivo.
 
-## Usuários e operação
+O SQLite fica em `Backend/db.sqlite3`. A chave da instalação e as portas ficam em `.local/config.json`. Esses arquivos, as credenciais e os logs são ignorados pelo Git. Guarde o arquivo de configuração junto com os backups e não o publique.
 
-- Acesse `/admin/` (com barra final) com um superusuário para administrar contas. A rota `/admin` sem barra é a agenda do frontend.
-- Conta ativa sem `is_staff`: consulta eventos/convidados e registra/desfaz presença.
-- Conta com `is_staff`: também cadastra/edita/exclui eventos e convidados pela API. No painel Django, atribua permissões de modelo conforme necessário.
-- Todos os usuários ativos compartilham os eventos deste espaço; não há isolamento por organização.
-- Cada alteração via API registra autor, ação, tipo e ID do registro. O painel Django possui seu próprio histórico. A auditoria não copia nomes de convidados e não é um registro inviolável contra administradores do banco.
-- Após cinco falhas, o login é bloqueado por usuário **ou** IP durante 15 minutos; a proteção também cobre o painel Django. Desbloqueio administrativo: `docker compose exec backend python manage.py axes_reset`.
-- A presença só muda pelo endpoint de check-in, que preserva a primeira chegada em requisições repetidas. Horários de início/fim são do mesmo dia. O PostgreSQL serializa a validação de conflitos de agenda na API.
-
-## Comandos úteis
-
-```sh
-docker compose ps
-docker compose logs --tail=100 backend web
-docker compose stop
-docker compose up -d --build --wait
-docker compose exec backend python manage.py check
-```
-
-`docker compose down` preserva volumes. **`down --volumes` apaga os dados**; use apenas em ambientes descartáveis.
-
-## Preparar hospedagem e HTTPS
-
-Nenhum provedor é contratado por esta configuração. Em um servidor com Docker, configure DNS e portas 80/443 e ajuste `.env`:
-
-```dotenv
-DJANGO_ENV=production
-DJANGO_ALLOWED_HOSTS=eventos.exemplo.com,localhost,127.0.0.1
-CORS_ALLOWED_ORIGINS=https://eventos.exemplo.com
-SITE_ADDRESS=eventos.exemplo.com
-BIND_ADDRESS=0.0.0.0
-HTTP_PORT=80
-HTTPS_PORT=443
-```
-
-Mantenha segredos exclusivos da instalação. Execute `docker compose up -d --build --wait` e `docker compose exec backend python manage.py check --deploy --fail-level WARNING`. Caddy provisiona HTTPS quando o domínio resolve para o servidor. Em produção, Django exige chave longa, PostgreSQL e Redis, desativa debug e aplica cookies seguros, redirecionamento HTTPS e HSTS. Preserve `localhost,127.0.0.1` na lista para a verificação interna de saúde. `TRUST_PROXY` só deve ser ativado quando a API é acessível exclusivamente pelo proxy que reescreve os cabeçalhos.
-
-Antes de mudar o domínio de produção, confirme acesso HTTPS e restauração de backup. HSTS inclui subdomínios: não use um domínio cujos subdomínios precisem servir HTTP.
-
-## Backup e migração de dados
-
-O stack inicia um **novo PostgreSQL**. Ele não importa automaticamente um SQLite/MySQL existente. Faça backup do banco antigo e mantenha o serviço anterior disponível até validar a migração.
-
-Backup sem redirecionamento binário do PowerShell:
-
-```sh
-docker compose exec db pg_dump -U flowork -d flowork -Fc -f /tmp/flowork.dump
-docker compose cp db:/tmp/flowork.dump ./backups/flowork.dump
-```
-
-Crie `backups/` antes de copiar; armazene cópias criptografadas fora do servidor e defina retenção. Para testar restauração, use **uma instalação descartável**, copie o dump para o contêiner do banco e execute `pg_restore -U flowork -d flowork --clean --if-exists /tmp/flowork.dump`. Isso substitui dados no banco de destino.
-
-Para dados legados: faça backup, aplique as migrações no ambiente antigo, exporte com `manage.py dumpdata --natural-foreign --natural-primary --exclude contenttypes --exclude auth.permission --exclude sessions.session --output dados.json`, copie o arquivo para o novo ambiente e importe com `manage.py loaddata dados.json`. Conserve esse arquivo fora do Git: contém dados pessoais e hashes de senhas. Confira totais de eventos/convidados, contas e presenças antes de mudar o tráfego. Se usar MySQL como origem, instale seu driver `mysqlclient` separadamente.
-
-Eventos antigos mantêm seu início; o término desconhecido permanece nulo até ser informado ao editar. A migração de consistência recusa convidados presentes sem hora de chegada, ou ausentes com hora de chegada. Revise esses registros no banco de origem antes de migrar, sem inventar horários. Sessões antigas não são exportadas: usuários precisam entrar novamente.
-
-## Desenvolvimento sem Docker
-
-Requisitos: Python 3.13 e Node.js 24. Crie um ambiente virtual `.venv`, instale `Backend/requirements.lock` e copie `Backend/.env.example` para `Backend/.env`. Em dois terminais:
+## Encerrar e reiniciar
 
 ```powershell
-cd Backend
-../.venv/Scripts/python.exe manage.py migrate
-../.venv/Scripts/python.exe manage.py createsuperuser
-../.venv/Scripts/python.exe manage.py runserver 127.0.0.1:8000
+.\PARAR_SERVIDORES.bat
+.\SERVIDORES.bat
 ```
 
+Encerrar preserva todos os dados. Os scripts verificam comando, caminho do projeto e horário de criação de cada processo antes de encerrá-lo, evitando atingir outro sistema ou um PID reutilizado. Uma porta ocupada por outro programa produz uma mensagem; o inicializador não encerra esse programa.
+
+Opções úteis:
+
 ```powershell
+# Iniciar sem abrir o navegador
+.\scripts\Start-Local.ps1 -NoBrowser
+
+# Somente preparar dependências, banco e acesso
+.\scripts\Start-Local.ps1 -PrepareOnly
+
+# Trocar as portas, após encerrar os serviços
+.\scripts\Start-Local.ps1 -FrontendPort 5188 -BackendPort 8767
+```
+
+O frontend atualiza alterações de código automaticamente. Após editar código Python, encerre e inicie novamente. Atualizações no lock de dependências do frontend disparam uma nova instalação; as versões Python são verificadas contra `requirements-local.lock`.
+
+## Banco, backup e manutenção
+
+O modo local usa **SQLite + cache em memória + Waitress**. Não exige PostgreSQL, Redis, Docker ou um servidor instalado à parte. Waitress usa um worker para serializar o acesso local ao SQLite. A preparação faz backup antes de aplicar migrações pendentes a um banco existente e nunca recria ou limpa o banco.
+
+Faça um backup manual consistente:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/setup_local.py --backup
+```
+
+Os backups ficam em `.local/backups/`; copie-os para um destino protegido fora do computador. Para restaurar, encerre os servidores, preserve o banco atual com outro nome e copie o backup escolhido para `Backend/db.sqlite3`. Inicie novamente e confira seus eventos e convidados. Não substitua o banco enquanto ele estiver aberto.
+
+Use `manage_local.py` para executar comandos no **mesmo banco e configuração do inicializador**:
+
+```powershell
+# Criar outra conta administrativa interativamente
+.\.venv\Scripts\python.exe scripts/manage_local.py createsuperuser
+
+# Trocar a senha de uma conta
+.\.venv\Scripts\python.exe scripts/manage_local.py changepassword admin-local
+
+# Desbloquear tentativas de login
+.\.venv\Scripts\python.exe scripts/manage_local.py axes_reset
+
+# Verificação do Django
+.\.venv\Scripts\python.exe scripts/manage_local.py check
+```
+
+Os comandos locais ignoram configurações externas de PostgreSQL/Redis e selecionam explicitamente o SQLite do projeto. Um banco remoto antigo não é importado automaticamente. Caso existam dados legados de presença inconsistentes, a migração interrompe e informa a necessidade de revisão, sem inventar horários.
+
+## Permissões e segurança
+
+- Conta ativa sem `is_staff`: consulta eventos e convidados, confirma e desfaz presenças.
+- Conta com `is_staff`: também gerencia cadastros pela API e pela interface. Para gerenciar contas no painel Django, use superusuário ou atribua as permissões necessárias.
+- Sessão em cookie HttpOnly, proteção CSRF inclusive no login, bloqueio após cinco falhas por usuário ou IP e auditoria das alterações via API.
+- Todas as contas compartilham os eventos deste espaço; não há isolamento por organização.
+- O acesso local usa HTTP em loopback. Para hospedagem pública, use a configuração de produção com HTTPS descrita em [docs/DOCKER.md](docs/DOCKER.md). Os scripts locais não são destinados à exposição na internet.
+
+Mais detalhes em [SECURITY.md](SECURITY.md).
+
+## Diagnóstico
+
+Consulte `.local/backend-error.log`, `.local/frontend-error.log` e os arquivos `.log` correspondentes. Os scripts mostram erros de dependências, migração ou porta ocupada antes de anunciar sucesso. Encerre os serviços antes de mover a pasta do projeto; os atalhos resolvem os caminhos a partir da própria localização.
+
+Se uma atualização falhar, corrija a causa indicada e abra `SERVIDORES.bat` novamente. Para confirmar o fluxo local em uma instalação com as credenciais iniciais válidas:
+
+```powershell
+.\scripts\Test-Local.ps1
+```
+
+Esse teste verifica o site, a API, CSRF, login/logout, o painel administrativo, seus arquivos estáticos e a inicialização repetida sem duplicar processos. Não altera seus eventos nem convidados.
+
+## Verificações de desenvolvimento
+
+```powershell
+.\.venv\Scripts\python.exe scripts/manage_local.py test eventos
+.\.venv\Scripts\python.exe scripts/manage_local.py makemigrations --check --dry-run
 cd Frontend
-npm ci
-npm run dev
-```
-
-Acesse http://127.0.0.1:5173. O Vite encaminha `/api` para Django, sem IP de rede fixo e sem tokens em localStorage. SQLite é apenas uma opção local; os testes de concorrência exigem PostgreSQL. `runserver` e Vite são ferramentas de desenvolvimento.
-
-## Verificação
-
-```powershell
-cd Backend
-../.venv/Scripts/python.exe manage.py test eventos
-../.venv/Scripts/python.exe manage.py makemigrations --check --dry-run
-cd ../Frontend
 npm run lint
 npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
 
-Os testes de navegador usam banco descartável `.artifacts/flowork-e2e.sqlite3` e portas 18765/15731. Nunca usam o banco configurado da aplicação. No Linux, use `.venv/bin/python`, ou defina `E2E_PYTHON`. Não exponha o servidor de testes: ele cria contas fictícias conhecidas.
+Os testes de navegador usam banco descartável `.artifacts/flowork-e2e.sqlite3` e portas 18765/15731, separados dos dados locais. A pipeline verifica o modo nativo no Windows, o backend em PostgreSQL, os fluxos de navegador, as dependências e a implantação opcional em contêineres. Os testes específicos de concorrência PostgreSQL são ignorados na execução SQLite local.
 
-O GitHub Actions verifica PostgreSQL, Redis, concorrência, CSRF, permissões, login, migrações, build, lint, auditoria de dependências, fluxos de navegador e inicialização dos contêineres. Dependabot propõe atualizações para `dev`; mantenha `requirements.txt` e `requirements.lock` coerentes. Os limites de requisições complementam o bloqueio de login; não substituem proteção de infraestrutura contra DDoS.
-
-Referências: [checklist de implantação do Django](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/), [versões suportadas](https://www.djangoproject.com/download/), [ordem de inicialização do Compose](https://docs.docker.com/compose/how-tos/startup-order/).
+Os requisitos locais ficam em `Backend/requirements-local.txt` e `requirements-local.lock`. Os arquivos `requirements.txt` e `requirements.lock` acrescentam drivers e servidor para a alternativa de produção. Não é necessário instalar esses componentes adicionais para usar `SERVIDORES.bat`.

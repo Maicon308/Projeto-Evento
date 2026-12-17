@@ -14,6 +14,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-local:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - name: Install native dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          ./.venv/Scripts/python.exe -m pip install -r Backend/requirements-local.lock
+          npm ci --prefix Frontend
+      - name: Start and test without Docker
+        shell: powershell
+        run: |
+          ./scripts/Start-Local.ps1 -NoBrowser -SkipInstall
+          ./scripts/Test-Local.ps1
+      - name: Stop native servers
+        if: always()
+        shell: powershell
+        run: |
+          ./scripts/Stop-Local.ps1
+          ./scripts/Stop-Local.ps1
+          . ./scripts/Local-Processes.ps1
+          Assert-FreeLocalPort 5187
+          Assert-FreeLocalPort 8766
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
