@@ -1,4 +1,4 @@
 -r requirements-local.txt
 psycopg[binary]>=3.2,<4
-redis>=6,<8
+redis>=8.2.1,<9
 gunicorn>=23,<24; sys_platform != 'win32'
