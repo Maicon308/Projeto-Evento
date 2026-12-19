@@ -1,0 +1,7 @@
+# Generated script, state, logs and disposable integration-test environments.
+central.ps1
+.central-servidores/
+test-*/
+batch-test-*/
+preview-runtime/
+*.png
